@@ -6,6 +6,7 @@ import android.view.Display;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -66,6 +67,14 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class AwlWindowActivity extends Activity {
     private static final String TAG = "anland-awlwin";
+
+    /** Sent when a fullscreen-host Activity (floating taskbar maximize) finishes. */
+    public static final String ACTION_FULLSCREEN_HOST_GONE =
+            "com.anlandnext.FULLSCREEN_HOST_GONE";
+    public static final String ACTION_FULLSCREEN_HOST_STATE =
+            "com.anlandnext.FULLSCREEN_HOST_STATE";
+    public static final String ACTION_FULLSCREEN_TOUCHED =
+            "com.anlandnext.FULLSCREEN_TOUCHED";
     private static final ConcurrentHashMap<Long, AwlWindowActivity> LIVE = new ConcurrentHashMap<>();
 
     /** Control-channel descriptor (daemon AIBinder_Class_define "anland.ICtrl") */
@@ -135,6 +144,8 @@ public class AwlWindowActivity extends Activity {
     private boolean refreshListening;
     private boolean finishingByGone;   /* client closed the window / evicted, nothing left to report */
     private boolean deathLinked;       /* daemon death monitoring attached */
+    private boolean fullscreenHost;    /* launched by the floating taskbar's maximize action */
+    private boolean backRequested;     /* Back explicitly windows the fullscreen task */
     private String taskTitle;          /* last known client title (Recents label) */
     private android.graphics.Bitmap taskIcon;   /* last fetched toplevel icon */
 
@@ -341,6 +352,21 @@ public class AwlWindowActivity extends Activity {
         if (!isFinishing()) finishAndRemoveTask();
     }
 
+    /** True while an Activity hosts this window (used by the taskbar fallback). */
+    public static boolean isLive(long id) {
+        return LIVE.containsKey(id);
+    }
+
+    /** Finish the fullscreen host but keep the per-window Task (its base
+     *  FloatingTaskActivity remains in the same task). */
+    public static void finishKeepingTask(long id) {
+        AwlWindowActivity a = LIVE.get(id);
+        if (a != null) {
+            a.finishingByGone = true;
+            a.finish();
+        }
+    }
+
     public static void finishById(long id) {
         AwlWindowActivity a = LIVE.get(id);
         if (a != null) {
@@ -362,6 +388,49 @@ public class AwlWindowActivity extends Activity {
     public static void finishById(android.content.Context ctx, long id) {
         finishById(id);
         removeTaskById(ctx, id);
+    }
+
+    /** True when this window's fullscreen document task still exists. */
+    public static boolean hasTask(android.content.Context ctx, long id) {
+        return findTask(ctx, id) != null;
+    }
+
+    /**
+     * Bring the existing fullscreen Task for this window to the front.
+     * Returns false when no such Task exists (the caller should create one).
+     */
+    public static boolean moveTaskToFront(android.content.Context ctx, long id) {
+        android.app.ActivityManager.AppTask task = findTask(ctx, id);
+        if (task == null) return false;
+        try {
+            task.moveToFront();
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "moveTaskToFront failed for " + id, t);
+            return false;
+        }
+    }
+
+    private static android.app.ActivityManager.AppTask findTask(
+            android.content.Context ctx, long id) {
+        if (ctx == null || id < 0) return null;
+        android.app.ActivityManager am =
+                ctx.getSystemService(android.app.ActivityManager.class);
+        if (am == null) return null;
+        final String uri = "anland://win/" + id;
+        try {
+            for (android.app.ActivityManager.AppTask t : am.getAppTasks()) {
+                android.app.ActivityManager.RecentTaskInfo ti = t.getTaskInfo();
+                android.content.Intent base = ti != null ? ti.baseIntent : null;
+                if (base != null && base.getData() != null
+                        && uri.equals(base.getData().toString())) {
+                    return t;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "task lookup failed for " + id, t);
+        }
+        return null;
     }
 
     private static void removeTaskById(android.content.Context ctx, long id) {
@@ -509,6 +578,7 @@ public class AwlWindowActivity extends Activity {
          * death token, no LIVE entry, host=0 → SURFACE attached without a
          * ctrl channel, so C_CLOSE / WINDOW_GONE could never finish it; the
          * window stayed on its last frame after the client quit). */
+        fullscreenHost = getIntent().getBooleanExtra("anland.fullscreen", false);
         long startId = getIntent().getLongExtra("id", -1);
         if (startId >= 0) {
             bindWindowId(startId, getIntent().getStringExtra("title"), null, true);
@@ -602,17 +672,36 @@ public class AwlWindowActivity extends Activity {
     FrameLayout anwRoot() { return root; }
 
     /* Immersive fullscreen: hide status bar + navigation bar, swipe-revealed
-     * as transient overlays, extend into the display cutout area. */
+     * as transient overlays, extend into the display cutout area.
+     * API 30+ uses WindowInsetsController; Android 10 (API 29) uses the
+     * legacy systemUiVisibility flags — calling getInsetsController() there
+     * would crash with NoSuchMethodError. */
     private void setupFullscreen() {
-        android.view.WindowInsetsController ic = getWindow().getInsetsController();
-        if (ic != null) {
-            ic.hide(android.view.WindowInsets.Type.statusBars()
-                  | android.view.WindowInsets.Type.navigationBars());
-            ic.setSystemBarsBehavior(
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController ic = getWindow().getInsetsController();
+            if (ic != null) {
+                ic.hide(android.view.WindowInsets.Type.statusBars()
+                      | android.view.WindowInsets.Type.navigationBars());
+                ic.setSystemBarsBehavior(
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                  | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                  | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                  | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
         }
-        getWindow().getAttributes().layoutInDisplayCutoutMode =
-            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
     }
 
     /** Recents entry: last known client title + last fetched toplevel icon.
@@ -786,6 +875,7 @@ public class AwlWindowActivity extends Activity {
         audioResumed = true;
         startPlugins();
         if (ctrl != null) { ctrl.audio.setActive(true); ctrl.camera.setActive(true); ctrl.anw.setActive(true); }
+        if (fullscreenHost) sendFullscreenState(true);
         setupFullscreen();   /* the system may reset immersive mode */
         Awl.registerCallback(winEvents);
         Awl.acquire();   /* process event subscription (sibling windows dying while this one is foreground) */
@@ -807,6 +897,7 @@ public class AwlWindowActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (fullscreenHost) sendFullscreenState(false);
         stopPlugins();
         cancelScreenInput();
         audioResumed = false;
@@ -920,7 +1011,13 @@ public class AwlWindowActivity extends Activity {
     }
 
     private void applyImeInset(WindowInsets insets) {
-        imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+        } else {
+            // Android 10 has no WindowInsets.Type; the legacy inset is the
+            // IME height while the keyboard is visible.
+            imeBottom = insets.getSystemWindowInsetBottom();
+        }
         applyKeyboardLayout();
     }
 
@@ -1378,7 +1475,9 @@ public class AwlWindowActivity extends Activity {
         }
 
         @Override
+        @android.annotation.TargetApi(31)
         public SurroundingText getSurroundingText(int beforeLength, int afterLength, int flags) {
+            if (android.os.Build.VERSION.SDK_INT < 31) return null;
             String et = editorText();
             int sel = editorSelStart();
             int startPos = snapBack(et, Math.max(0, sel - Math.max(0, beforeLength)));
@@ -1561,7 +1660,7 @@ public class AwlWindowActivity extends Activity {
      *   multi-finger swipe (4) / pinch (5) → touch passthrough
      *   rest (single contact / physical mouse) → virtual mouse */
     private static final int CLS_TWO_FINGER_SWIPE = 3;
-    private static final int CLS_MULTI_FINGER_SWIPE = 4;
+    private static final int CLS_MULTI_FINGER_SWIPE = 4;   /* hidden platform constant */
     private static final int CLS_PINCH = 5;
 
     private boolean padInWin;      /* pointer enter/leave pairing (protocol requires enter first) */
@@ -1816,6 +1915,7 @@ public class AwlWindowActivity extends Activity {
      *  touchpad stream arrives as ACTION_MOVE + SOURCE_TOUCHPAD with the
      *  relative axes — routed by capture state (NONE keeps ignoring it, the
      *  two streams never double-process). */
+    @android.annotation.SuppressLint("WrongConstant")
     @Override
     public boolean onGenericMotionEvent(MotionEvent ev) {
         if (id < 0) return super.onGenericMotionEvent(ev);   /* awaiting */
@@ -1906,6 +2006,13 @@ public class AwlWindowActivity extends Activity {
      *  and the motion of a pressed mouse/touchpad. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (fullscreenHost && id >= 0 && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            try {
+                sendBroadcast(new Intent(ACTION_FULLSCREEN_TOUCHED)
+                        .setPackage(getPackageName())
+                        .putExtra("id", id));
+            } catch (Exception ignored) { }
+        }
         return (plugins != null && plugins.dispatchMotion(ev,false)) || super.dispatchTouchEvent(ev);
     }
     @Override
@@ -1963,6 +2070,28 @@ public class AwlWindowActivity extends Activity {
         }
     }
 
+    private void sendFullscreenState(boolean resumed) {
+        if (id < 0) return;
+        try {
+            sendBroadcast(new Intent(ACTION_FULLSCREEN_HOST_STATE)
+                    .setPackage(getPackageName())
+                    .putExtra("id", id)
+                    .putExtra("resumed", resumed));
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (fullscreenHost) {
+            // Back is an explicit "windowize" action, not a generic task exit.
+            // Tell the service through onDestroy, and destroy this task now.
+            backRequested = true;
+            finishAndRemoveTask();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     @Override
     protected void onDestroy() {
         stopPlugins();
@@ -1970,6 +2099,15 @@ public class AwlWindowActivity extends Activity {
         getSharedPreferences("awl",MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(keyboardSettings);
         if (ctrl != null) { ctrl.audio.setActive(false); ctrl.camera.ownerGone(); ctrl.anw.close(); }
         fireHost((cbs, win, act) -> cbs.onHostDestroy(win, act));
+        if (fullscreenHost && id >= 0) {
+            try {
+                Intent gone = new Intent(ACTION_FULLSCREEN_HOST_GONE)
+                        .setPackage(getPackageName())
+                        .putExtra("id", id)
+                        .putExtra("backRequested", backRequested);
+                sendBroadcast(gone);
+            } catch (Exception ignored) { }
+        }
         if (isFinishing() && id >= 0) Awl.hostGone(id);   /* keep the entry across re-creation */
         LIVE.remove(id);
         if (deathLinked) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="ime_mode_inset" type="id"/>
+    <item name="ime_mode_overlay" type="id"/>
+    <item name="scale_mode_stretch" type="id"/>
+    <item name="scale_mode_fit" type="id"/>
+    <item name="scale_mode_center" type="id"/>
+</resources>

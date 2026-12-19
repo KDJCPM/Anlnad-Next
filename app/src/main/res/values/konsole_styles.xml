@@ -1,0 +1,40 @@
+<resources>
+
+    <style name="KWinSeekBar" parent="@android:style/Widget.Material.SeekBar">
+        <item name="android:progressTint">@color/konsole_accent</item>
+        <item name="android:progressBackgroundTint">@color/konsole_seekbar_track</item>
+        <item name="android:thumbTint">@color/konsole_accent</item>
+        <item name="android:splitTrack">false</item>
+    </style>
+
+    <style name="KWinSessionText">
+        <item name="android:textColor">@color/konsole_text_primary</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">start</item>
+    </style>
+
+    <style name="KWinSelectionButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:paddingLeft">10dp</item>
+        <item name="android:paddingRight">10dp</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/konsole_text_primary</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <style name="KWinDialogButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">42dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+</resources>

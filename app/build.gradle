@@ -1,6 +1,7 @@
-// Single-module gradle project: root project IS the application. Pure Java
-// APK — all rendering/protocol lives in the root daemon (waylandbridge), so
-// there are no dependencies and no native libs. Signing uses debug.keystore
+// Single-module gradle project: root project IS the application. The APK is
+// Java plus the Termux terminal-view/terminal-emulator libraries reused from
+// the Termux:Float v25_2 patch; all Wayland protocol/rendering lives in the
+// root daemon (waylandbridge). Signing uses debug.keystore
 // (gitignored; the Makefile bootstraps it with keytool when missing) so
 // release APKs stay installable over previous dev builds.
 plugins {
@@ -13,6 +14,7 @@ android {
 
     defaultConfig {
         applicationId 'com.anlandnext'
+        ndk { abiFilters 'arm64-v8a' }
         minSdk 29
         targetSdk 29
         versionCode 1
@@ -45,9 +47,23 @@ android {
         // is deliberate (legacy surface/popup semantics).
         disable 'ExpiredTargetSdkVersion'
     }
+
+    packagingOptions {
+        // termux-shared ships a local-socket helper that the float terminal
+        // does not use; drop it to avoid a duplicate JNI payload.
+        exclude 'lib/*/liblocal-socket.so'
+    }
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'androidx.annotation:annotation:1.9.1'
+
+    // Reuse the exact Termux terminal emulator/view from the v25_2 patch.
+    implementation 'com.termux.termux-app:termux-shared:8aca6dbbf4'
+    implementation 'com.termux.termux-app:terminal-view:8aca6dbbf4'
+    implementation 'com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava'
+
     // Window management (list/events/attach/close) goes through the same
     // library shipped to third-party apps; the daemon scopes by identity —
     // this APK is package-authenticated and sees every window.

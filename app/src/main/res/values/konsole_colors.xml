@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="konsole_window_fill">#FF12171D</color>
+    <color name="konsole_window_border">#99596E82</color>
+    <color name="konsole_titlebar_top">#FF3A4656</color>
+    <color name="konsole_titlebar_bottom">#FF202730</color>
+    <color name="konsole_accent">#FF3DAEE9</color>
+    <color name="konsole_accent_pressed">#FF2D93C8</color>
+    <color name="konsole_text_primary">#FFF1F5F9</color>
+    <color name="konsole_text_secondary">#FF9FB0C0</color>
+    <color name="konsole_text_muted">#FF718496</color>
+    <color name="konsole_card">#F21A222B</color>
+    <color name="konsole_card_border">#FF3E5061</color>
+    <color name="konsole_danger">#FFE06C75</color>
+    <color name="konsole_danger_pressed">#FFC95A63</color>
+    <color name="konsole_scrim">#B8000000</color>
+    <color name="konsole_seekbar_track">#FF3B4855</color>
+</resources>

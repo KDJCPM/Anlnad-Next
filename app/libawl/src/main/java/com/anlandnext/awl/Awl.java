@@ -290,8 +290,23 @@ public final class Awl {
         attachWindow(ctx, new WlWindow(id, false, title), cbs);
     }
 
+    /**
+     * Show a toplevel in the original Anland fullscreen Activity form: the
+     * window occupies the whole display without the floating titlebar.  This
+     * is the same {@link AwlWindowActivity} the main branch uses before the
+     * floating taskbar was added.
+     */
+    public static void attachFullscreenWindow(Context ctx, long id, String title) {
+        attachWindowInternal(ctx, new WlWindow(id, false, title), null, true);
+    }
+
     /** Same, taking the window from {@link #getWindows} / a created event. */
     public static void attachWindow(Context ctx, WlWindow win, HostCallbacks cbs) {
+        attachWindowInternal(ctx, win, cbs, false);
+    }
+
+    private static void attachWindowInternal(Context ctx, WlWindow win,
+                                             HostCallbacks cbs, boolean fullscreen) {
         if (ctx == null || win == null) return;
         Intent it = new Intent(ctx, AwlWindowActivity.class);
         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -299,6 +314,7 @@ public final class Awl {
         it.setData(Uri.parse("anland://win/" + win.id));
         it.putExtra("id", win.id);
         if (win.title != null) it.putExtra("title", win.title);
+        if (fullscreen) it.putExtra("anland.fullscreen", true);
         synchronized (ATTACH_LOCK) {
             if (!attachPending.add(win.id))
                 return;   /* an attach for this window is already launching */

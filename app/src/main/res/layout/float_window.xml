@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Konsole Float v25_2 chrome, reused by every Linux GUI process and by the
+     terminal.  The only addition is the keyboard button between window
+     decoration and minimize, requested for the Anland host. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/window_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/floating_window_background"
+    android:clipChildren="true">
+
+    <LinearLayout
+        android:id="@+id/window_surface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/title_bar"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_titlebar">
+
+            <LinearLayout
+                android:id="@+id/title_identity"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="156dp"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="6dp">
+
+                <ImageView
+                    android:id="@+id/title_icon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_window_terminal" />
+
+                <TextView
+                    android:id="@+id/title_window_number"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:singleLine="true"
+                    android:text="#1"
+                    android:textColor="@color/konsole_accent"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/session_title"
+                    style="@style/KWinSessionText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:text="Anland" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/title_buttons"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="end"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="0dp"
+                android:paddingEnd="4dp">
+
+                <ImageButton
+                    android:id="@+id/settings_button"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_window_button"
+                    android:contentDescription="窗口装饰"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_window_settings" />
+
+                <ImageButton
+                    android:id="@+id/keyboard_button"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_window_button"
+                    android:contentDescription="键盘"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_window_keyboard" />
+
+                <ImageButton
+                    android:id="@+id/minimize_button"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_window_button"
+                    android:contentDescription="最小化"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_window_minimize" />
+
+                <ImageButton
+                    android:id="@+id/maximize_button"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_window_button"
+                    android:contentDescription="最大化"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_window_maximize" />
+
+                <ImageButton
+                    android:id="@+id/close_button"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_window_button_close"
+                    android:contentDescription="关闭窗口"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_window_close" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/window_content"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/konsole_window_fill" />
+    </LinearLayout>
+</FrameLayout>

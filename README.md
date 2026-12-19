@@ -46,6 +46,114 @@ What that design buys you:
 - **Real-device fixes the stock stack lacks.** A bubblewrap that survives KernelSU+SuSFS fake mount ids, and an Xwayland that does accelerated GL on Adreno GPUs (kgsl/turnip) — see `patches/`.
 - **Any Android app can join in.** The `libawl` client library lets a third-party app connect over binder and host its own Wayland windows, scoped to that app's uid.
 
+## Floating taskbar (Android host)
+
+The host APK also has a **floating taskbar** mode. A foreground service creates a
+bottom `TYPE_APPLICATION_OVERLAY` taskbar and hosts each Linux GUI toplevel in a
+movable/resizable overlay window; the Activity remains as an immersive
+full-screen base and hides the status/navigation bars on Android 10–16 (legacy
+`SYSTEM_UI_FLAG_*` on API 29, `WindowInsetsController` on API 30+).
+
+- Start menu: a "Start menu" titlebar with close, settings and exit buttons
+  (right to left). The scrollable body lists Droidspaces containers; picking
+  one asks which container user to run as (the `users` command plus the
+  container's `/etc/passwd`), then opens that user's "Apps" menu. It reads
+  `~/.local/share/applications` and `/usr/share/applications` `.desktop` files
+  from the container rootfs, shows icons clipped to circles (fetched from the
+  container's icon themes) and falls back to a first-letter tile. The app
+  menu's close button returns to the container list; the gear opens the old
+  settings menu, renamed "Settings", whose titlebar close button dismisses it.
+  Long-press the start button to collapse the taskbar to a translucent black
+  strip; drag the strip right to expand.
+- Linux GUI processes that connect AFTER the taskbar starts are automatically
+  assigned a v25_2 Termux:Float window. Windows already connected when the
+  taskbar starts remain taskbar entries until opened manually. The exact
+  KWin/Konsole titlebar layout and drawables from the `konsole-float-v25_2.patch`
+  (gradient bar, accent line, rounded border, edge resize, drag, double-tap
+  maximize). A tap re-adds that window at the top of WindowManager, preserving
+  its state/IME like v25_2's `raiseToFrontPreservingState()`. The titlebar shows
+  the Linux activity name; its buttons are window decoration, keyboard,
+  minimize, maximize and close.
+- Window movement follows v25_2 `WindowGeometry.move()`: only display bounds clamp
+  the window, so it can be dragged down behind the taskbar. The taskbar is a
+  topmost overlay, not a layout boundary.
+- Activity z-order: the taskbar is always topmost. A held touch (~180ms)
+  raises a floating window without lifting the finger; taps and drags are
+  raised after the gesture so their touch stream is not interrupted. Only the
+  current topmost window's taskbar button is highlighted. When no floating
+  window is on top, only the foreground fullscreen window is highlighted.
+  Clicking the taskbar option of the topmost shown window minimizes it; a lower
+  shown window is raised instead of being minimized.
+- Floating windows are `FLAG_NOT_FOCUSABLE` by default, so they do not steal
+  input focus/IME from normal Android apps underneath. The flag is removed only
+  when a terminal or the keyboard button actually requests input, and restored
+  on outside touch, focus loss, hide, or when another float window/panel is
+  raised. The taskbar and its panels are always non-focusable.
+- Android Recents Tasks are created only for fullscreen GUI windows: the stock
+  `AwlWindowActivity` gets one task per fullscreen window, and the task is
+  removed when the window leaves fullscreen. Floating windows and terminals do
+  not get their own Recents cards. Multiple fullscreen windows keep separate
+  tasks; only the currently foreground fullscreen window's taskbar button is
+  highlighted. Restoring a fullscreen window first looks for its existing
+  fullscreen task and moves it to the front; a new task is created only when
+  none exists.
+  Back is intercepted by `AwlWindowActivity.onBackPressed()`: it sets
+  `backRequested`, calls `finishAndRemoveTask()`, and the service returns the
+  window to floating (FSCREEN=0). Any other task exit (including swiping the
+  card from Recents) means minimize: the window stays hidden, FSCREEN remains 1,
+  and restoring it later recreates the fullscreen task.
+- If the fullscreen Activity is not on top, tapping it hides every
+  floating/terminal overlay above it via the minimize action, recording them in
+  `hiddenForFullscreen` without a persistent minimized state. Taskbar restore
+  removes a window from that list when bringing it back above. Remaining listed
+  windows are restored whenever the app is not in a fullscreen Task window.
+- Per-window state is persisted at
+  `/data/user/<user>/com.anlandnext/files/windowc/<id>.window` (`#window`,
+  `OPACITY`, `WINDOWG`, `TITLE_BAR`, `BORDER`, `FSCREEN`, `WIDTH`, `HEIGHT`).
+  Files are read when a window opens and again whenever a hidden window is
+  restored from the taskbar/menu/fullscreen task card; the file defines opacity, scale,
+  titlebar, border, fullscreen state, width and height; values are clamped to
+  the documented ranges. Files are deleted when
+  the Linux GUI process closes, and stale files absent from the daemon's
+  window list are pruned at taskbar startup. Entering
+  the stock fullscreen Activity hides the other floating windows (the taskbar
+  stays), so the fullscreen Activity is below only the taskbar; exiting or
+  minimizing restores the previously open windows.
+  Windows joining while fullscreen are shown above the existing windows. A
+  taskbar click on another floating window raises it above the fullscreen
+  Activity without taking the Activity out of fullscreen; invoking a window
+  that was collapsed while fullscreen switches the fullscreen Activity to it.
+- Fullscreen returns to the original Anland display path: the Linux GUI is
+  hosted by the stock `AwlWindowActivity` as a fullscreen-exclusive Activity
+  (full Surface, no titlebar, immersive system bars, cutout extended). The
+  taskbar auto-collapses to a translucent strip; expanding it overlays the
+  bottom and never resizes or minimizes the fullscreen Activity.
+- The activity long-press menu has maximize/windowize above minimize.
+  Maximize uses the stock fullscreen `AwlWindowActivity`; windowize returns to
+  the v25_2 floating window. The titlebar maximize button triggers the same
+  action when the window is floating.
+- The terminal button scans
+  `/data/local/Droidspaces/Containers/*/container.config` (`name=`), marks running
+  containers from `droidspaces show --json`, sorts running-first then by name, and
+  opens the real Termux `TerminalView`/terminal-emulator from the v25_2 patch in
+  the same KWin floating window. A stopped container is started from its config
+  first; the environment is loaded with droidspaces' own `-E` option from
+  `/data/user/0/com.anlandnext/files/env.conf` (one `KEY=VALUE` per line) and
+  the run command is
+  `droidspaces --name=… [-u <user>] -E <env.conf> run -- bash -lc 'exec bash'`.
+  The env button opens a Termux-style multiline editor that writes that file
+  directly.  `-u` is omitted for root because droidspaces runs it through
+  `su -`, which clears the `-E` environment.  For a non-root user the app
+  refreshes the container's `/run/droidspaces.env` from the same file and the
+  launch command sources it after `su -`, so the env file still applies.
+  Droidspaces' own options must all precede `run`.
+- Terminal sessions are grouped under the terminal button with a Termux:Float-style
+  session list (`<container> <sequence>`).
+
+See [Build](#build) for the full build; the host APK additionally pulls Termux
+`terminal-view`/`terminal-emulator` from JitPack. See
+[README_CN.md](README_CN.md) for the full Chinese usage notes.
+
 ## How it fits together
 
 ```mermaid
@@ -68,7 +176,7 @@ flowchart LR
 The pieces:
 
 - **`waylandbridge`** — the daemon: a single statically-linked ELF holding both the Wayland protocol side and the GPU renderer. It renders each window's frames directly into the Surface of that window's Android Activity.
-- **Host APK (`com.anlandnext`)** — spawns one Activity per window, feeds it input, and provides the window list and settings UI.
+- **Host APK (`com.anlandnext`)** — spawns one Activity per window, feeds it input, and provides the window list/settings UI, plus the optional floating taskbar host.
 - **`libawl`** — the client library (AAR) that third-party apps embed to host their own windows.
 - **anlandx** — the session inside the container: links the daemon's socket, runs rootless Xwayland with a small X window manager, and publishes the app environment.
 - **module** — the SukiSU/KernelSU packaging: boot service and SELinux domain. Each boot regenerates service contexts from the current system, bind-mounts them through `nsenter -t 1 -m`, and refreshes the service label cache. No metamodule is required; system entries follow OTA updates. Mount log: `/data/local/tmp/awl_service.log`.

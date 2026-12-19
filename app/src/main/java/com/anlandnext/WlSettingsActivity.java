@@ -18,6 +18,7 @@ public class WlSettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        SystemBars.enter(this);
         setTitle(R.string.settings_title);
 
         android.widget.LinearLayout root = new android.widget.LinearLayout(this);
@@ -36,10 +37,10 @@ public class WlSettingsActivity extends Activity {
 
         RadioGroup imeRg = new RadioGroup(this);
         RadioButton inset = new RadioButton(this);
-        inset.setId(3);
+        inset.setId(R.id.ime_mode_inset);
         inset.setText(R.string.ime_mode_inset);
         RadioButton overlay = new RadioButton(this);
-        overlay.setId(4);
+        overlay.setId(R.id.ime_mode_overlay);
         overlay.setText(R.string.ime_mode_overlay);
 
         imeRg.addView(inset);
@@ -48,7 +49,7 @@ public class WlSettingsActivity extends Activity {
         (imeMode != 0 ? overlay : inset).setChecked(true);
         imeRg.setOnCheckedChangeListener((g, checkedId) ->
                 getSharedPreferences("awl", MODE_PRIVATE).edit()
-                        .putInt("ime_mode", checkedId == 4 ? 1 : 0)
+                        .putInt("ime_mode", checkedId == R.id.ime_mode_overlay ? 1 : 0)
                         .apply());
         root.addView(imeRg);
 
@@ -134,13 +135,13 @@ public class WlSettingsActivity extends Activity {
 
         RadioGroup scaleRg = new RadioGroup(this);
         RadioButton stretch = new RadioButton(this);
-        stretch.setId(5);   /* unique within this activity (IME group uses 3/4) */
+        stretch.setId(R.id.scale_mode_stretch);
         stretch.setText(R.string.scale_mode_stretch);
         RadioButton fit = new RadioButton(this);
-        fit.setId(6);
+        fit.setId(R.id.scale_mode_fit);
         fit.setText(R.string.scale_mode_fit);
         RadioButton center = new RadioButton(this);
-        center.setId(7);
+        center.setId(R.id.scale_mode_center);
         center.setText(R.string.scale_mode_center);
         scaleRg.addView(stretch);
         scaleRg.addView(fit);
@@ -152,7 +153,8 @@ public class WlSettingsActivity extends Activity {
          * fire a write back to the daemon */
         scaleRg.setOnCheckedChangeListener((g, checkedId) ->
                 WlBinder.configSet("scale_mode",
-                        checkedId == 7 ? 2 : checkedId == 6 ? 1 : 0));
+                        checkedId == R.id.scale_mode_center ? 2
+                                : checkedId == R.id.scale_mode_fit ? 1 : 0));
         root.addView(scaleRg);
 
         /* ---- XWayland scaling (daemon config xwayland_scale: X11 clients
@@ -297,6 +299,16 @@ public class WlSettingsActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        SystemBars.enter(this);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) SystemBars.refresh(this);
     }
 
     private static android.widget.LinearLayout.LayoutParams lp1() {
