@@ -91,6 +91,8 @@ public class TaskbarService extends Service
     private TaskbarView taskbar;
     private FloatingWindowFrame topFrame;
     private OverlayPanel panel;
+    private OverlayPanel startMenuPanel;   /* the currently shown start menu, for toggle */
+    private OverlayPanel stopDialog;       /* container long-press confirmation */
     private boolean refreshInFlight;
     private boolean taskbarRaisePending;
     private int hostSeqCounter = 1000;
@@ -293,7 +295,7 @@ public class TaskbarService extends Service
     private void shutdownTaskbar() {
         main.removeCallbacks(poll);
         main.removeCallbacks(scheduledRefresh);
-        if (panel != null) { panel.dismiss(); panel = null; }
+        dismissPanel();
         flushWindowStore();
         for (FloatingGuiWindow f : new ArrayList<>(fullscreenGuiFrames)) {
             AwlWindowActivity.finishById(f.daemonId);
@@ -324,7 +326,7 @@ public class TaskbarService extends Service
     @Override public void onDestroy() {
         main.removeCallbacks(poll);
         main.removeCallbacks(scheduledRefresh);
-        if (panel != null) panel.dismiss();
+        dismissPanel();
         flushWindowStore();
         for (FloatingGuiWindow f : new ArrayList<>(fullscreenGuiFrames)) {
             AwlWindowActivity.finishById(f.daemonId);
@@ -1019,16 +1021,41 @@ public class TaskbarService extends Service
     }
 
     private void dismissPanel() {
+        dismissStopDialog();
         if (panel != null) {
             panel.dismiss();
             panel = null;
         }
+        startMenuPanel = null;
+    }
+
+    private void dismissStopDialog() {
+        if (stopDialog != null) {
+            stopDialog.dismiss();
+            stopDialog = null;
+        }
     }
 
     @Override public void showStartMenu(int anchorX) {
+        // A second click on the start button while the start menu is open
+        // collapses it; the other panels still switch back to the start menu.
+        if (panel != null && panel == startMenuPanel && panel.isShown()) {
+            dismissPanel();
+            return;
+        }
         OverlayPanel p = new OverlayPanel(this, Gravity.BOTTOM | Gravity.START,
                 300, menuBottomInset(), 8, anchorX, true, true, true);
-        p.setHeader("开始菜单", "Droidspaces 容器");
+        // Tapping the start button while the menu is open must reach the
+        // button (which toggles the menu) instead of being swallowed as an
+        // outside touch that dismisses the menu first.
+        p.setOutsideTouchFilter(e -> {
+            if (taskbar == null) return true;
+            if (taskbar.isStartButtonAt(e.getRawX(), e.getRawY())) return false;
+            int[] origin = new int[2];
+            p.root.getLocationOnScreen(origin);
+            return !taskbar.isStartButtonAt(origin[0] + e.getX(), origin[1] + e.getY());
+        });
+        p.setHeader("开始菜单", "Droidspaces 容器 · 长按可关闭容器");
         // Right-to-left: close (×), settings gear, exit power.
         p.addHeaderAction(R.drawable.ic_exit_power, "退出悬浮窗任务栏", v -> {
             p.dismiss();
@@ -1041,8 +1068,10 @@ public class TaskbarService extends Service
         addEnvButton(p);
         p.addRow(p.menuRow("…", "正在读取容器", "请稍候", v -> { }));
         showPanel(p);
+        startMenuPanel = p;
 
         Droidspaces.loadAsync((containers, error) -> main.post(() -> {
+            if (!p.isShown()) return;
             p.clearBody();
             addEnvButton(p);
             if (error != null && containers.isEmpty()) {
@@ -1054,12 +1083,19 @@ public class TaskbarService extends Service
                 return;
             }
             for (ContainerInfo c : containers) {
-                p.addRow(p.menuRow(c.running ? "▣" : "▢", c.name,
-                        c.running ? "已启动 · 打开应用" : "未启动 · 打开应用",
+                View row = p.menuRow(c.running ? "▣" : "▢", c.name,
+                        c.running
+                                ? "已启动 · 点击打开应用 · 长按关闭容器"
+                                : "未启动 · 点击自动启动并打开 · 长按关闭容器",
                         v -> {
                             p.dismiss();
                             showUserPicker(c, anchorX);
-                        }));
+                        });
+                row.setOnLongClickListener(v -> {
+                    showStopContainerDialog(c, true);
+                    return true;
+                });
+                p.addRow(row);
             }
             if (error != null)
                 p.addRow(p.menuRow("!", "部分容器读取异常", error, v -> { }));
@@ -1069,18 +1105,43 @@ public class TaskbarService extends Service
     private void showUserPicker(ContainerInfo container, int anchorX) {
         OverlayPanel p = new OverlayPanel(this, Gravity.BOTTOM | Gravity.START,
                 300, menuBottomInset(), 8, anchorX, true, true);
-        p.setHeader("选择用户", container.name);
+        boolean wasRunning = container.running;
+        p.setHeader("选择用户", wasRunning
+                ? container.name : container.name + " · 正在自动启动");
         p.setHeaderCloseAction(() -> {
             p.dismiss();
             showStartMenu(anchorX);
         });
-        p.addRow(p.menuRow("…", "正在查找用户", "users", v -> { }));
+        p.addRow(p.menuRow("…",
+                wasRunning ? "正在查找用户" : "正在启动容器",
+                wasRunning ? "users" : "容器未启动，正在自动启动…", v -> { }));
         showPanel(p);
 
         io.execute(() -> {
-            java.util.List<String> users = DesktopApps.users(container);
+            boolean startedNow = wasRunning;
+            if (!startedNow) startedNow = Droidspaces.startContainer(container);
+            final boolean started = startedNow;
+            ContainerInfo active = started
+                    ? new ContainerInfo(container.name, container.configPath, true)
+                    : container;
+            java.util.List<String> users = started
+                    ? DesktopApps.users(active)
+                    : java.util.Collections.emptyList();
             main.post(() -> {
+                if (!p.isShown()) return;
                 p.clearBody();
+                if (!started) {
+                    p.setHeader("选择用户", container.name + " · 启动失败");
+                    p.addRow(p.menuRow("!", "启动容器失败",
+                            "无法自动启动 " + container.name + "，请检查 Droidspaces",
+                            v -> { }));
+                    p.addRow(p.menuRow("↻", "重试", "重新自动启动容器", v -> {
+                        p.dismiss();
+                        showUserPicker(container, anchorX);
+                    }));
+                    return;
+                }
+                p.setHeader("选择用户", container.name);
                 if (users.isEmpty()) {
                     p.addRow(p.menuRow("!", "没有可启动用户",
                             "容器 /etc/passwd 与 users 均为空", v -> { }));
@@ -1091,7 +1152,7 @@ public class TaskbarService extends Service
                             "以 " + user + " 打开应用",
                             v -> {
                                 p.dismiss();
-                                showAppsMenu(container, user, anchorX);
+                                showAppsMenu(active, user, anchorX);
                             }));
                 }
             });
@@ -1110,14 +1171,30 @@ public class TaskbarService extends Service
         showPanel(p);
 
         io.execute(() -> {
-            String root = Droidspaces.containerRoot(container);
-            java.util.List<DesktopApp> apps = DesktopApps.load(container, user, root);
+            // Entering a container from the start menu used to dead-end here
+            // with "请先在终端启动容器".  Start it automatically instead;
+            // showUserPicker normally already did this, so this is a fallback
+            // for a container that stopped while the menus were open.
+            boolean started = container.running;
+            ContainerInfo active = container;
+            if (!started) {
+                started = Droidspaces.startContainer(container);
+                if (started)
+                    active = new ContainerInfo(container.name, container.configPath, true);
+            }
+            String root = started ? Droidspaces.containerRoot(active) : null;
+            java.util.List<DesktopApp> apps = root == null
+                    ? java.util.Collections.emptyList()
+                    : DesktopApps.load(active, user, root);
+            final ContainerInfo shown = active;
+            final boolean running = started;
             main.post(() -> {
+                if (!p.isShown()) return;
                 p.clearBody();
                 if (root == null) {
                     p.addRow(p.menuRow("!", "无法读取容器文件系统",
-                            container.running ? "镜像 rootfs 未挂载"
-                                    : "请先在终端启动容器", v -> { }));
+                            running ? "镜像 rootfs 未挂载"
+                                    : "容器自动启动失败，请检查 Droidspaces", v -> { }));
                     return;
                 }
                 if (apps.isEmpty()) {
@@ -1126,8 +1203,57 @@ public class TaskbarService extends Service
                     return;
                 }
                 p.addRow(p.menuRow("▦", apps.size() + " 个应用",
-                        container.name, v -> { }));
-                addAppGrid(p, container, apps, user, root);
+                        shown.name, v -> { }));
+                addAppGrid(p, shown, apps, user, root);
+            });
+        });
+    }
+
+    /**
+     * Long-press confirmation for a container row in the start menu or the
+     * terminal picker.  The start menu closes as the dialog appears; the
+     * terminal picker stays open underneath and is visible again after the
+     * dialog closes, whichever button was pressed.
+     */
+    private void showStopContainerDialog(ContainerInfo c, boolean fromStartMenu) {
+        if (c == null) return;
+        if (fromStartMenu) dismissPanel();
+        else dismissStopDialog();
+        OverlayPanel p = new OverlayPanel(this, Gravity.CENTER, 340, 0, 8);
+        p.setHeader("关闭容器", c.name);
+        TextView msg = Ui.text(this,
+                "确定要关闭容器 “" + c.name + "” 吗？\n\n"
+                        + "将执行：" + Droidspaces.stopCommand(c.name),
+                13, Ui.TEXT, false);
+        msg.setLineSpacing(Ui.dpf(this, 3), 1f);
+        msg.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4));
+        p.addRow(msg);
+        p.addRow(buttonRow("确定", "取消",
+                v -> {
+                    p.dismiss();
+                    if (stopDialog == p) stopDialog = null;
+                    stopContainer(c);
+                },
+                v -> {
+                    p.dismiss();
+                    if (stopDialog == p) stopDialog = null;
+                }));
+        stopDialog = p;
+        p.show();
+    }
+
+    /** Run {@code droidspaces --name=<name> stop} and refresh an open picker. */
+    private void stopContainer(ContainerInfo c) {
+        if (c == null) return;
+        Toast.makeText(this, "正在关闭容器 " + c.name + "…", Toast.LENGTH_SHORT).show();
+        io.execute(() -> {
+            boolean ok = Droidspaces.stopContainer(c);
+            main.post(() -> {
+                Toast.makeText(this, ok ? "已关闭容器 " + c.name : "关闭容器失败：" + c.name,
+                        Toast.LENGTH_SHORT).show();
+                if (panel instanceof ContainerPickerPanel && panel.isShown()) {
+                    ((ContainerPickerPanel) panel).load();
+                }
             });
         });
     }
@@ -1600,7 +1726,7 @@ public class TaskbarService extends Service
                 }
                 status.setText(containers.isEmpty()
                         ? "未找到容器。请确认 " + Droidspaces.CONTAINERS_DIR + "/*/container.config 可读（需要 root）。"
-                        : "共 " + containers.size() + " 个容器 · 点击打开终端");
+                        : "共 " + containers.size() + " 个容器 · 点击打开终端 · 长按关闭容器");
                 for (ContainerInfo c : containers) list.addView(containerRow(c));
             }));
         }
@@ -1627,6 +1753,12 @@ public class TaskbarService extends Service
             row.setOnClickListener(v -> {
                 dismiss();
                 openTerminal(c);
+            });
+            row.setOnLongClickListener(v -> {
+                // The picker stays open while the confirmation is shown and
+                // is restored after either button press.
+                showStopContainerDialog(c, false);
+                return true;
             });
             return row;
         }

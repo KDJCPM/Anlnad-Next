@@ -285,6 +285,31 @@ public final class Droidspaces {
                 + " -E " + RootShell.quote(EnvConfig.path()) + " start";
     }
 
+    /** The requested stop form: {@code droidspaces --name=<name> stop}. */
+    public static String stopCommand(String name) {
+        return BIN + " --name=" + RootShell.quote(name) + " stop";
+    }
+
+    /**
+     * Start a stopped container and wait for it to come up.  Synchronous:
+     * call off the UI thread.  {@code start} can return non-zero for an
+     * already-running container, so a failed start is confirmed against the
+     * daemon's running table before reporting failure.
+     */
+    public static boolean startContainer(ContainerInfo c) {
+        if (c == null) return false;
+        RootShell.Result r = RootShell.run(startCommand(c.configPath), 180000);
+        if (r.ok()) return true;
+        String name = c.name == null ? "" : c.name.toLowerCase(Locale.ROOT);
+        return !name.isEmpty() && runningNames().contains(name);
+    }
+
+    /** Stop a container.  Synchronous: call off the UI thread. */
+    public static boolean stopContainer(ContainerInfo c) {
+        if (c == null) return false;
+        return RootShell.run(stopCommand(c.name), 60000).ok();
+    }
+
     /**
      * Command line fed to the root shell.  A stopped container is started
      * with its own config first, then the requested run command executes.

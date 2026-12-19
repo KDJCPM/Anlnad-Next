@@ -63,8 +63,13 @@ full-screen base and hides the status/navigation bars on Android 10–16 (legacy
   container's icon themes) and falls back to a first-letter tile. The app
   menu's close button returns to the container list; the gear opens the old
   settings menu, renamed "Settings", whose titlebar close button dismisses it.
-  Long-press the start button to collapse the taskbar to a translucent black
-  strip; drag the strip right to expand.
+  Clicking a stopped container starts it automatically before the user list is
+  read. Long-pressing a container asks whether to stop it with
+  `droidspaces --name=… stop`; the start menu closes as the confirmation
+  appears, and Cancel only dismisses the dialog. Clicking the start button
+  while the start menu is open collapses it. Long-press the start button to
+  collapse the taskbar to a translucent black strip; drag the strip right to
+  expand.
 - Linux GUI processes that connect AFTER the taskbar starts are automatically
   assigned a v25_2 Termux:Float window. Windows already connected when the
   taskbar starts remain taskbar entries until opened manually. The exact
@@ -136,8 +141,11 @@ full-screen base and hides the status/navigation bars on Android 10–16 (legacy
   `/data/local/Droidspaces/Containers/*/container.config` (`name=`), marks running
   containers from `droidspaces show --json`, sorts running-first then by name, and
   opens the real Termux `TerminalView`/terminal-emulator from the v25_2 patch in
-  the same KWin floating window. A stopped container is started from its config
-  first; the environment is loaded with droidspaces' own `-E` option from
+  the same KWin floating window. Long-pressing a container in that picker asks
+  whether to stop it with `droidspaces --name=… stop`; the picker stays open
+  behind the dialog and returns to the picker after either choice. A stopped
+  container is started from its config first; the environment is loaded with
+  droidspaces' own `-E` option from
   `/data/user/0/com.anlandnext/files/env.conf` (one `KEY=VALUE` per line) and
   the run command is
   `droidspaces --name=… [-u <user>] -E <env.conf> run -- bash -lc 'exec bash'`.

@@ -96,6 +96,11 @@ public class DroidspacesCommandTest {
         assertFalse(cmd.contains(" -u "));
     }
 
+    @Test public void stopCommandUsesNameOption() {
+        assertEquals("/data/local/Droidspaces/bin/droidspaces --name='Debian' stop",
+                Droidspaces.stopCommand("Debian"));
+    }
+
     @Test public void shellQuoteEscapesSingleQuotes() {
         assertEquals("'a'\\''b'", RootShell.quote("a'b"));
     }

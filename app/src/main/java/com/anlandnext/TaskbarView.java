@@ -43,6 +43,7 @@ final class TaskbarView extends FrameLayout {
     private final TextView terminalBadge;
     private final FrameLayout collapsedHandle;
     private final LinearLayout terminalButton;
+    private final View startButton;
     private final int expandedHeight;
     private final int collapsedHeight;
     private final int collapsedWidth;
@@ -77,6 +78,7 @@ final class TaskbarView extends FrameLayout {
         addView(topLine, tlp);
 
         LinearLayout start = makeIconButton("☰", "开始菜单");
+        startButton = start;
         start.setOnClickListener(v -> host.showStartMenu(anchorCenter(v)));
         start.setOnLongClickListener(v -> {
             setCollapsed(true);
@@ -282,6 +284,17 @@ final class TaskbarView extends FrameLayout {
         int[] loc = new int[2];
         v.getLocationOnScreen(loc);
         return loc[0] + v.getWidth() / 2;
+    }
+
+    /** True when a screen-space point is on the start button: taps there must
+     *  reach the button (and toggle the start menu), not dismiss it as an
+     *  outside touch first. */
+    boolean isStartButtonAt(float screenX, float screenY) {
+        if (startButton == null || !startButton.isShown()) return false;
+        int[] loc = new int[2];
+        startButton.getLocationOnScreen(loc);
+        return screenX >= loc[0] && screenX < loc[0] + startButton.getWidth()
+                && screenY >= loc[1] && screenY < loc[1] + startButton.getHeight();
     }
 
     private String labelFor(Awl.WlWindow w) {

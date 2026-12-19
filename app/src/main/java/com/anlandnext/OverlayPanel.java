@@ -27,6 +27,9 @@ class OverlayPanel {
     private final LinearLayout header;
     private final TextView closeAction;
     private Runnable closeRunnable;
+    /** Decides whether an outside touch should still dismiss this panel. */
+    interface OutsideTouchFilter { boolean shouldDismiss(android.view.MotionEvent e); }
+    private OutsideTouchFilter outsideTouchFilter;
     private boolean shown;
     private final boolean taskbarStyle;
     private final boolean fillScreen;
@@ -198,6 +201,8 @@ class OverlayPanel {
             root.setBackgroundColor(0x00000000);
             root.setOnTouchListener((v, e) -> {
                 if (e.getActionMasked() == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    if (outsideTouchFilter != null && !outsideTouchFilter.shouldDismiss(e))
+                        return true;
                     dismiss();
                     return true;
                 }
@@ -227,6 +232,11 @@ class OverlayPanel {
         if (shown) {
             try { windowManager.updateViewLayout(root, lp); } catch (Exception ignored) { }
         }
+    }
+
+    /** Override the default outside-touch dismissal for taskbar menus. */
+    void setOutsideTouchFilter(OutsideTouchFilter filter) {
+        outsideTouchFilter = filter;
     }
 
     void setHeaderCloseVisible(boolean visible) {
